@@ -32,6 +32,55 @@ export interface GistPayload {
   skillTree?: SkillTreeState
 }
 
+export interface GistFileInfo {
+  content?: string
+  truncated?: boolean
+  raw_url?: string
+}
+
+/**
+ * Liefert den vollstaendigen Inhalt der Sync-Datei.
+ *
+ * Die GitHub-API kuerzt Datei-Inhalte ueber ~1 MB in der Gist-Antwort
+ * (`truncated: true`). Der gekuerzte Text ist kein gueltiges JSON — frueher
+ * wurde der Remote-Stand dann als LEER behandelt und mit dem lokalen Stand
+ * ueberschrieben, wodurch die Geraete sich gegenseitig die Daten geloescht
+ * haben. Deshalb: bei Kuerzung ueber raw_url nachladen.
+ *
+ * Gibt null zurueck, wenn die Datei im Gist (noch) nicht existiert.
+ */
+export async function resolveGistFileContent(
+  file: GistFileInfo | undefined,
+  fetchRaw: (url: string) => Promise<string>
+): Promise<string | null> {
+  if (!file) return null
+  if (file.truncated) {
+    if (!file.raw_url) throw new Error('Gist-Datei ist gekuerzt und hat keine raw_url')
+    return fetchRaw(file.raw_url)
+  }
+  return file.content ?? ''
+}
+
+/**
+ * Parst den Remote-Inhalt. Fehlt die Datei, gilt der Remote-Stand als leer.
+ * Ist der Inhalt aber vorhanden und kaputt, wird abgebrochen — niemals einen
+ * unlesbaren Remote-Stand mit dem lokalen Stand ueberschreiben.
+ */
+export function parseRemoteContent(content: string | null): GistPayload {
+  if (content === null || content.trim() === '') {
+    return parseSyncPayload('{}')
+  }
+  try {
+    return parseSyncPayload(content)
+  } catch (error) {
+    throw new Error(
+      `Gist-Inhalt ist kein gueltiges JSON (${content.length} Zeichen) — Sync abgebrochen, um Datenverlust zu vermeiden: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    )
+  }
+}
+
 export function parseSyncPayload(json: string): GistPayload {
   const raw = JSON.parse(json) as Partial<GistPayload> & {
     stats?: Partial<GistStatisticsPayload> & { genreCache?: unknown }
@@ -83,7 +132,9 @@ export function buildSyncPayload(
     ...(skillTree ? { skillTree } : {})
   }
 
-  return JSON.stringify(payload, null, 2)
+  // Kompakt statt eingerueckt: spart ~30 % und haelt die Datei laenger unter
+  // GitHubs 1-MB-Kuerzungsgrenze (aeltere App-Versionen koennen nur das lesen).
+  return JSON.stringify(payload)
 }
 
 export function mergeSkillTree(

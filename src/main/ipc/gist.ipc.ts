@@ -11,11 +11,13 @@ import type {
 import {
   buildSyncPayload,
   GIST_FILE_NAME,
+  type GistFileInfo,
   mergeLists,
   mergeProfile,
   mergeSkillTree,
   mergeStatisticsPayload,
-  parseSyncPayload
+  parseRemoteContent,
+  resolveGistFileContent
 } from '../../shared/gist.sync'
 import { notifyStatsUpdated } from '../stats.service'
 import { broadcastSettingsChanged } from './settings.ipc'
@@ -121,22 +123,13 @@ async function syncGistInner(
     })
     if (!gistRes.ok) throw await ghError('Gist konnte nicht geladen werden', gistRes)
 
-    const gistData = (await gistRes.json()) as { files: Record<string, { content: string }> }
-    const remoteContent = gistData.files[GIST_FILE_NAME]?.content ?? '{}'
-
-    const remotePayload = (() => {
-      try {
-        return parseSyncPayload(remoteContent)
-      } catch {
-        return {
-          version: 1,
-          syncedAt: 0,
-          manga: [] as Manga[],
-          deleted: [] as GistTombstone[],
-          stats: { events: [] as StatisticsEvent[], tagCache: null as StatisticsTagCache | null }
-        }
-      }
-    })()
+    const gistData = (await gistRes.json()) as { files: Record<string, GistFileInfo> }
+    const remoteContent = await resolveGistFileContent(gistData.files[GIST_FILE_NAME], async (url) => {
+      const rawRes = await ghFetch(url, { headers: githubHeaders(token) })
+      if (!rawRes.ok) throw await ghError('Gist-Rohdaten konnten nicht geladen werden', rawRes)
+      return rawRes.text()
+    })
+    const remotePayload = parseRemoteContent(remoteContent)
 
     const localManga = (store.get('mangaList') ?? []) as Manga[]
     const localTrash = (store.get('mangaTrash') ?? []) as TrashedManga[]

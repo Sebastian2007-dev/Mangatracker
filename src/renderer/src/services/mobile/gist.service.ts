@@ -1,19 +1,20 @@
 import type {
   GistTombstone,
   Manga,
-  StatisticsEvent,
-  StatisticsTagCache,
   TrashedManga
 } from '../../../../types/index'
 import {
   buildSyncPayload,
   GIST_FILE_NAME,
+  type GistFileInfo,
   mergeLists,
   mergeProfile,
   mergeSkillTree,
   mergeStatisticsPayload,
-  parseSyncPayload
+  parseRemoteContent,
+  resolveGistFileContent
 } from '../../../../shared/gist.sync'
+import { CapacitorHttp } from '@capacitor/core'
 import {
   getMangaList,
   getMangaTrash,
@@ -70,6 +71,25 @@ function githubHeaders(token: string): Record<string, string> {
     'Content-Type': 'application/json',
     'User-Agent': 'MangaTracker/1.0'
   }
+}
+
+/**
+ * Laedt die ungekuerzte Gist-Datei (raw_url auf gist.githubusercontent.com).
+ * Nativ via CapacitorHttp, damit CORS-Preflight mit Authorization-Header in
+ * der WebView kein Problem wird. responseType 'text', damit nichts
+ * automatisch geparst wird.
+ */
+async function fetchRawText(url: string, token: string): Promise<string> {
+  const res = await CapacitorHttp.request({
+    method: 'GET',
+    url,
+    headers: { Authorization: `token ${token}`, 'User-Agent': 'MangaTracker/1.0' },
+    responseType: 'text'
+  })
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Gist-Rohdaten konnten nicht geladen werden: HTTP ${res.status}`)
+  }
+  return typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
 }
 
 async function findOrCreateGist(token: string, existingGistId: string): Promise<string> {
@@ -131,22 +151,11 @@ async function syncInner(payload: unknown): Promise<{ success: boolean; data?: M
     const gistRes = await fetch(`${GITHUB_API}/gists/${gistId}`, { headers: githubHeaders(token) })
     if (!gistRes.ok) throw await ghError('Gist konnte nicht geladen werden', gistRes)
 
-    const gistData = (await gistRes.json()) as { files: Record<string, { content: string }> }
-    const remoteContent = gistData.files[GIST_FILE_NAME]?.content ?? '{}'
-
-    const remotePayload = (() => {
-      try {
-        return parseSyncPayload(remoteContent)
-      } catch {
-        return {
-          version: 1,
-          syncedAt: 0,
-          manga: [] as Manga[],
-          deleted: [] as GistTombstone[],
-          stats: { events: [] as StatisticsEvent[], tagCache: null as StatisticsTagCache | null }
-        }
-      }
-    })()
+    const gistData = (await gistRes.json()) as { files: Record<string, GistFileInfo> }
+    const remoteContent = await resolveGistFileContent(gistData.files[GIST_FILE_NAME], (url) =>
+      fetchRawText(url, token)
+    )
+    const remotePayload = parseRemoteContent(remoteContent)
 
     const localManga = await getMangaList()
     const localTrash = await getMangaTrash()
