@@ -61,6 +61,7 @@ async function openUrl(url: string, trackFromChapter?: number): Promise<void> {
         getManga: (id) => mangaStore.items.find((m) => m.id === id),
         onChapterDetected: (id, chapter) => mangaStore.setChapter(id, chapter),
         onScrollPosition: (id, position) => mangaStore.update(id, { scrollPosition: position }),
+        onTemplateFixed: (id, patch) => mangaStore.update(id, patch),
         getHiddenSelectors: (domain) => settingsStore.hiddenElements?.[domain] ?? [],
         buildLabels: (percent) => ({
           jump: t('reader.scrollRestoreHint', { percent }),

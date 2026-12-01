@@ -237,7 +237,7 @@ function tryDetectChapter(navUrl: string, mainWindow: BrowserWindow): void {
         const mangaList = store.get('mangaList')
         const idx = mangaList.findIndex((m) => m.id === currentMangaId)
         if (idx !== -1) {
-          mangaList[idx] = { ...mangaList[idx], chapterDetectionTemplate: detectionFix.newTemplate }
+          mangaList[idx] = { ...mangaList[idx], chapterDetectionTemplate: detectionFix.newTemplate, updatedAt: Date.now() }
           store.set('mangaList', mangaList)
           pushReaderLog(
             mainWindow,
@@ -286,7 +286,7 @@ function tryDetectChapter(navUrl: string, mainWindow: BrowserWindow): void {
         const mangaList = store.get('mangaList')
         const idx = mangaList.findIndex((m) => m.id === currentMangaId)
         if (idx !== -1) {
-          mangaList[idx] = { ...mangaList[idx], chapterUrlTemplate: fix.newTemplate }
+          mangaList[idx] = { ...mangaList[idx], chapterUrlTemplate: fix.newTemplate, updatedAt: Date.now() }
           store.set('mangaList', mangaList)
           pushReaderLog(
             mainWindow,

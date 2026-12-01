@@ -17,16 +17,32 @@ export function parseChapter(value: string): number {
   return parseFloat(value.replace(/^(\d+)-(\d+)$/, '$1.$2'))
 }
 
+/** Hex-Hash am Ende eines Slugs, z.B. "-ce13e3a9" in "the-greatest-estate-developer-ce13e3a9". */
+const SLUG_HASH = /-[0-9a-fA-F]{6,12}$/
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 export function buildChapterRegex(template: string): RegExp | null {
   try {
     const parts = template.split('$chapter')
     if (parts.length < 2) return null
-    const escapedParts = parts.map((part) => {
-      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      // Hex-Hashes in URL-Slugs flexibel matchen — manche Seiten (z.B. AsuraComic)
-      // ändern den Hash-Teil des Slugs, leiten aber trotzdem korrekt weiter.
-      return escaped.replace(/-[0-9a-fA-F]{6,12}(?=\/)/g, '-[0-9a-fA-F]{6,12}')
-    })
+    const escapedParts = parts.map((part) =>
+      part
+        .split('/')
+        .map((seg, i, segs) => {
+          // Hex-Hashes in Slugs flexibel matchen — manche Seiten (z.B. AsuraComic)
+          // haengen einen Hash an den Slug an bzw. tauschen ihn aus, leiten aber auch
+          // die URL ohne Hash korrekt weiter. Der Hash ist deshalb immer optional.
+          // Nur fuer Pfad-Slugs (mit Bindestrich, ohne Punkt = kein Host) und nur
+          // fuer Segmente, auf die noch ein "/" folgt.
+          const isSlug = i < segs.length - 1 && seg.includes('-') && !seg.includes('.')
+          if (!isSlug) return escapeRegex(seg)
+          return escapeRegex(seg.replace(SLUG_HASH, '')) + '(?:-[0-9a-fA-F]{6,12})?'
+        })
+        .join('/')
+    )
     // Match both dot-decimal (62.1) and dash-decimal (62-1) chapter numbers
     return new RegExp(escapedParts.join('(\\d+(?:[-.]\\d+)?)'))
   } catch {
@@ -73,9 +89,10 @@ export function tryFixTemplate(navUrl: string, template: string): TemplateFixRes
     for (let i = 0; i < oldSegs.length; i++) {
       if (oldSegs[i] !== newSegs[i]) {
         diffCount++
-        const oldBase = oldSegs[i].replace(/-[0-9a-fA-F]{6,12}$/, '')
-        const newBase = newSegs[i].replace(/-[0-9a-fA-F]{6,12}$/, '')
-        if (oldBase === newBase && oldBase !== oldSegs[i] && newBase !== newSegs[i]) {
+        // Hash geaendert, hinzugekommen oder weggefallen — Slug sonst identisch
+        const oldBase = oldSegs[i].replace(SLUG_HASH, '')
+        const newBase = newSegs[i].replace(SLUG_HASH, '')
+        if (oldBase === newBase) {
           hexHashDiffCount++
         }
       }

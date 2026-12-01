@@ -34,6 +34,40 @@ test('buildChapterRegex tolerates changing hex hashes in URL slugs', () => {
   )
 })
 
+test('buildChapterRegex accepts a hash the site appends to a hash-less slug', () => {
+  // Eingetragene Vorlage ohne Hash, Asura leitet auf die URL mit Hash um
+  const template = 'https://asurascans.com/comics/the-greatest-estate-developer/chapter/$chapter'
+  const regex = buildChapterRegex(template)
+  assert.ok(regex)
+  assert.equal(
+    regex!.exec('https://asurascans.com/comics/the-greatest-estate-developer-ce13e3a9/chapter/217')?.[1],
+    '217'
+  )
+  assert.equal(
+    regex!.exec('https://asurascans.com/comics/the-greatest-estate-developer/chapter/217')?.[1],
+    '217'
+  )
+  // Anderer Manga mit gleichem Praefix darf nicht matchen
+  assert.equal(
+    regex!.exec('https://asurascans.com/comics/the-greatest-estate-developer-returns/chapter/5'),
+    null
+  )
+})
+
+test('buildChapterRegex also matches the hash-less URL for a hashed template', () => {
+  const regex = buildChapterRegex('https://site.test/series/foo-a1b2c3d4/chapter/$chapter')
+  assert.equal(regex!.exec('https://site.test/series/foo/chapter/12')?.[1], '12')
+})
+
+test('tryFixTemplate is confident when only a slug hash was added', () => {
+  const fixed = tryFixTemplate(
+    'https://asurascans.com/comics/the-greatest-estate-developer-ce13e3a9/chapter/217',
+    'https://asurascans.com/comics/the-greatest-estate-developer/chapter/$chapter'
+  )
+  assert.ok(fixed)
+  assert.ok(fixed!.confidence >= 0.9, `confidence war ${fixed!.confidence}`)
+})
+
 test('buildChapterRegex rejects templates without a $chapter placeholder', () => {
   assert.equal(buildChapterRegex('https://site.test/manga/foo/chapter-1'), null)
 })

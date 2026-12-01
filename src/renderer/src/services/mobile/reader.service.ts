@@ -11,7 +11,7 @@ import {
   buildScrollRestoreScript,
   scrollUrlKey
 } from '../../../../shared/reader-scripts'
-import { detectChapterFromUrl } from '../../../../shared/chapter-template'
+import { detectChapterFromUrl, tryFixTemplate } from '../../../../shared/chapter-template'
 import { AD_HOSTS, ALLOWED_THIRD_PARTY } from '../../../../shared/ad-hosts'
 import type { DomainGuardLabels } from '../../../../shared/reader-scripts'
 import type { DomainGuardMode, Manga } from '../../../../types/index'
@@ -34,6 +34,8 @@ export interface ReaderCallbacks {
     mangaId: string,
     position: { url: string; scrollY: number; scrollPercent: number } | undefined
   ) => void | Promise<void>
+  /** Template wurde automatisch repariert — persistieren (bumpt updatedAt → Gist-Sync). */
+  onTemplateFixed?: (mangaId: string, patch: Partial<Manga>) => void | Promise<void>
   /** Liefert den aktuellen Manga-Stand (Templates, gespeicherte Position). */
   getManga: (mangaId: string) => Manga | undefined
   /** Pro Domain ausgeblendete Selektoren aus den Einstellungen. */
@@ -90,7 +92,31 @@ async function handleUrlChanged(url: string, mangaId: string): Promise<void> {
   const manga = callbacks.getManga(mangaId)
   if (!manga) return
 
-  const detected = detectChapterFromUrl(url, manga.chapterUrlTemplate, manga.chapterDetectionTemplate)
+  let detected = detectChapterFromUrl(url, manga.chapterUrlTemplate, manga.chapterDetectionTemplate)
+
+  // Kein Treffer → wie auf dem Desktop versuchen, das Template zu reparieren
+  // (z.B. AsuraComic aendert den Slug). Nur bei hoher Sicherheit automatisch.
+  if (!detected && callbacks.onTemplateFixed) {
+    const fix =
+      (manga.chapterDetectionTemplate && tryFixTemplate(url, manga.chapterDetectionTemplate)) ||
+      (manga.chapterUrlTemplate && tryFixTemplate(url, manga.chapterUrlTemplate)) ||
+      null
+    if (fix && fix.confidence >= 0.6) {
+      // Hat der Nutzer die eingetragene Oeffnen-URL bewusst behalten (oder gibt es
+      // schon ein eigenes Erkennungs-Template), nur das Erkennungs-Template anfassen.
+      const patch: Partial<Manga> =
+        manga.ignoreTemplateMismatch || manga.chapterDetectionTemplate
+          ? { chapterDetectionTemplate: fix.newTemplate }
+          : { chapterUrlTemplate: fix.newTemplate }
+      await callbacks.onTemplateFixed(mangaId, patch)
+      detected = detectChapterFromUrl(
+        url,
+        patch.chapterUrlTemplate ?? manga.chapterUrlTemplate,
+        patch.chapterDetectionTemplate ?? manga.chapterDetectionTemplate
+      )
+    }
+  }
+
   if (!detected) return
   if (detected.chapter <= manga.currentChapter) return
 
